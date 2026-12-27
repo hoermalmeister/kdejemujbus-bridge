@@ -1,47 +1,38 @@
-import csv, io, json, zipfile, urllib.request, collections, re, unicodedata, time
-z = zipfile.ZipFile('feed.zip')
-def rows(name):
-    with z.open(name) as f:
-        yield from csv.DictReader(io.TextIOWrapper(f, 'utf-8-sig'))
-def norm(s):
-    s = unicodedata.normalize('NFKD', str(s or '')).encode('ascii', 'ignore').decode().lower()
-    return re.sub(r'[^a-z0-9]', '', s)
-today = '20261117'
-cal = {c['service_id']: c for c in rows('calendar.txt')}
-cd = collections.defaultdict(dict)
-for c in rows('calendar_dates.txt'): cd[c['service_id']][c['date']] = c['exception_type']
-def active(sid):
-    e = cd[sid].get(today)
-    if e: return e == '1'
-    c = cal.get(sid)
-    return bool(c and c['start_date'] <= today <= c['end_date'] and c['tuesday'] == '1')
-stops = {r['stop_id']: r['stop_name'] for r in rows('stops.txt')}
-tk = {}; runs = collections.defaultdict(set)
-for t in rows('trips.txt'):
-    p = (t.get('trip_short_name') or '').split()
-    if len(p) == 2 and p[0].startswith('915') and active(t['service_id']): tk[t['trip_id']] = (p[0], p[1]); runs[p[0]].add(p[1])
-last = {}
-for st in rows('stop_times.txt'):
-    k = tk.get(st['trip_id'])
-    if k:
-        s = int(st['stop_sequence'])
-        if k not in last or s > last[k][0]: last[k] = (s, stops.get(st['stop_id'], ''))
-def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'probe'}), timeout=60) as r: return json.loads(r.read())
-U = 'https://grapp-bridge-production.up.railway.app/mpv/odis'
-for attempt in range(4):
-    data = get(U); dpo = [o for o in data if o.get('cisLine')]
-    done = sum(1 for o in dpo if o.get('cisRun'))
-    print('PG pokus', attempt, 'DPO', len(dpo), 's cisRun', done)
-    if dpo and done >= len(dpo) * 0.9: break
-    time.sleep(15)
-c = collections.Counter(); ex = []
-for o in dpo:
-    if not o.get('cisRun'): c['bez spoje'] += 1; continue
-    f = o['cn'].split('|'); l, r = o['cisLine'], str(o['cisRun'])
-    lt = last.get((l, r), (0, ''))[1]
-    ok = (r in runs[l], bool(lt) and (norm(lt).endswith(norm(f[9])) or norm(f[9])[-6:] == norm(lt)[-6:]))
-    c[ok] += 1
-    if ok != (True, True) and len(ex) < 10: ex.append((f[0], f[2], '→', r, f[9], lt))
-print('PG DPO (spoj dnes jede, cíl sedí)', c.most_common())
-for e in ex: print('PG DPO', e)
+import json, urllib.request, http.cookiejar
+U = 'https://provoz.kr-ustecky.cz/TMD'
+def bridge():
+    try:
+        with urllib.request.urlopen('https://grapp-bridge-production.up.railway.app/duk', timeout=40) as r:
+            print('PG bridge', r.status, r.read()[:200])
+    except urllib.error.HTTPError as e:
+        print('PG bridge', e.code, e.read()[:300])
+bridge()
+base = {"Reload": False, "ShowMissingRides": True, "ShowVhcMarkersMinimized": True, "ShowVhcMarkersOwnColored": False, "SifterCarrierIDs": "", "SifterProviderIDs": ""}
+H = {'accept': 'application/json, text/javascript, */*; q=0.01', 'content-type': 'application/json; charset=UTF-8',
+     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+     'origin': 'https://provoz.kr-ustecky.cz', 'referer': U}
+def post(name, body, headers, opener=None):
+    req = urllib.request.Request(U + '/API/Map/GetVhcMarkers', data=json.dumps(body).encode(), headers=headers, method='POST')
+    try:
+        with (opener or urllib.request.build_opener()).open(req, timeout=40) as r:
+            raw = r.read()
+            try: n = len(json.loads(raw).get('ItemL', []))
+            except Exception: n = 'nejde parsovat'
+            print('PG', name, r.status, 'ItemL', n, raw[:120])
+    except urllib.error.HTTPError as e:
+        print('PG', name, 'HTTP', e.code, e.read()[:300])
+    except Exception as e:
+        print('PG', name, 'ERR', e)
+post('současný', base, H)
+post('+MapZoomLevel', {**base, "MapZoomLevel": 10}, H)
+xh = {**H, 'x-requested-with': 'XMLHttpRequest', 'referer': U + '/Map/1/2'}
+post('+zoom+xhr+referer', {**base, "MapZoomLevel": 10}, xh)
+jar = http.cookiejar.CookieJar()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+try:
+    with op.open(urllib.request.Request(U + '/Map/1/2', headers={'user-agent': H['user-agent']}), timeout=40) as r:
+        print('PG stránka', r.status, [c.name for c in jar])
+except Exception as e:
+    print('PG stránka ERR', e)
+post('+cookie', {**base, "MapZoomLevel": 10}, xh, op)
+post('cookie bez zoom', base, xh, op)
