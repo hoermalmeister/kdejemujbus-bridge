@@ -28,7 +28,9 @@ ARRIVA_EXPRESS_LINES = ('157710', '580916', '721341')
 # Linky bez real-time poloh, pro které ukazujeme teoretickou polohu podle jízdního řádu
 # (MHD Ústí nad Orlicí, Jičín, Tachov, Špindlerův Mlýn)
 SCHEDULED_LINES = ('705100', '635007', '495712', '696002')
-TIMETABLE_LINE_PREFIXES = ('6050', '2651', '595', '585', '765', '2256', '4250') + ARRIVA_EXPRESS_LINES + SCHEDULED_LINES
+# Krajské linky Ústeckého kraje (DÚK z Portaba): 502xxx, 512xxx … 592xxx
+DUK_LINES = tuple(f'5{d}2' for d in range(10))
+TIMETABLE_LINE_PREFIXES = ('6050', '2651', '595', '585', '765', '2256', '4250') + DUK_LINES + ARRIVA_EXPRESS_LINES + SCHEDULED_LINES
 # DSZO (Zlín-Otrokovice): 825xxx, linky 55, 56, 57 a 93 mají 826xxx
 DSZO_LINES = ('825', '826055', '826056', '826057', '826093')
 # Linky, pro které navíc ukládáme data k dopočtu spoje z polohy a času

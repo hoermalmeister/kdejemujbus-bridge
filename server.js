@@ -1296,6 +1296,8 @@ app.get('/dszo/trip', async (req, res) => {
 // --- 31. DPMÚL (Ústí n. L.) a MDT (Teplice) ze společného feedu Portabo ---
 app.get('/dpmul', positionRoute('/dpmul', createPortaboVehicles('595', calculateBearing, true)));
 app.get('/mdt', positionRoute('/mdt', createPortaboVehicles('585', calculateBearing)));
+// DÚK: portál provoz.kr-ustecky.cz neodpovídá z datacenter, polohy proto bereme z Portaba (bez MHD ÚL a TP)
+app.get('/duk/portabo', positionRoute('/duk/portabo', createPortaboVehicles({ exclude: ['595', '585'] }, calculateBearing)));
 
 // --- 32. DPMHK (Hradec Králové, qrbus) ---
 // Šestimístná linka je 615 + číslo linky; číslo spoje zdroj nemá (tn je interní číslo),
