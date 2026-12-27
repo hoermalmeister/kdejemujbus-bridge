@@ -1,38 +1,20 @@
-import json, urllib.request, http.cookiejar
-U = 'https://provoz.kr-ustecky.cz/TMD'
-def bridge():
+import socket, ssl, time, urllib.request
+for host in ('provoz.kr-ustecky.cz', 'www.kr-ustecky.cz', 'kr-ustecky.cz'):
     try:
-        with urllib.request.urlopen('https://grapp-bridge-production.up.railway.app/duk', timeout=40) as r:
-            print('PG bridge', r.status, r.read()[:200])
-    except urllib.error.HTTPError as e:
-        print('PG bridge', e.code, e.read()[:300])
-bridge()
-base = {"Reload": False, "ShowMissingRides": True, "ShowVhcMarkersMinimized": True, "ShowVhcMarkersOwnColored": False, "SifterCarrierIDs": "", "SifterProviderIDs": ""}
-H = {'accept': 'application/json, text/javascript, */*; q=0.01', 'content-type': 'application/json; charset=UTF-8',
-     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
-     'origin': 'https://provoz.kr-ustecky.cz', 'referer': U}
-def post(name, body, headers, opener=None):
-    req = urllib.request.Request(U + '/API/Map/GetVhcMarkers', data=json.dumps(body).encode(), headers=headers, method='POST')
-    try:
-        with (opener or urllib.request.build_opener()).open(req, timeout=40) as r:
-            raw = r.read()
-            try: n = len(json.loads(raw).get('ItemL', []))
-            except Exception: n = 'nejde parsovat'
-            print('PG', name, r.status, 'ItemL', n, raw[:120])
-    except urllib.error.HTTPError as e:
-        print('PG', name, 'HTTP', e.code, e.read()[:300])
+        ips = sorted({a[4][0] for a in socket.getaddrinfo(host, 443, socket.AF_INET)})
     except Exception as e:
-        print('PG', name, 'ERR', e)
-post('současný', base, H)
-post('+MapZoomLevel', {**base, "MapZoomLevel": 10}, H)
-xh = {**H, 'x-requested-with': 'XMLHttpRequest', 'referer': U + '/Map/1/2'}
-post('+zoom+xhr+referer', {**base, "MapZoomLevel": 10}, xh)
-jar = http.cookiejar.CookieJar()
-op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-try:
-    with op.open(urllib.request.Request(U + '/Map/1/2', headers={'user-agent': H['user-agent']}), timeout=40) as r:
-        print('PG stránka', r.status, [c.name for c in jar])
-except Exception as e:
-    print('PG stránka ERR', e)
-post('+cookie', {**base, "MapZoomLevel": 10}, xh, op)
-post('cookie bez zoom', base, xh, op)
+        print('PG', host, 'DNS ERR', e); continue
+    for ip in ips:
+        for port in (443, 80):
+            t = time.time()
+            try:
+                s = socket.create_connection((ip, port), timeout=10); s.close()
+                print('PG', host, ip, port, 'TCP OK', round(time.time() - t, 2), 's')
+            except Exception as e:
+                print('PG', host, ip, port, 'TCP', type(e).__name__, round(time.time() - t, 1), 's')
+for url in ('https://www.kr-ustecky.cz/', 'https://provoz.kr-ustecky.cz/TMD/'):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'user-agent': 'Mozilla/5.0'}), timeout=20) as r:
+            print('PG GET', url, r.status)
+    except Exception as e:
+        print('PG GET', url, 'ERR', e)
