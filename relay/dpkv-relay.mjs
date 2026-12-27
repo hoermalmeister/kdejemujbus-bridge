@@ -1,5 +1,5 @@
-// DPKV relay pro telefon (Termux). Stahuje polohy vozů z dopravniportal.dpkv.cz (portál pouští
-// jen české adresy, ne datacentra) a posílá je na můstek. Spouští ho relay/run.sh, který ho
+// Relay pro telefon (Termux). Stahuje polohy vozů ze zdrojů, které nepouští datacentra (jen
+// české adresy), a posílá je na můstek: DPKV (dopravniportal.dpkv.cz) a DPMJ (gis.jihlava-city.cz). Spouští ho relay/run.sh, který ho
 // po pádu i po plánovaném ukončení (kvůli aktualizaci) znovu spustí.
 import fs from 'fs';
 import os from 'os';
@@ -10,6 +10,12 @@ const PUSH_URL = process.env.DPKV_PUSH_URL || 'https://grapp-bridge-production.u
 const DIR = process.env.DPKV_DIR || path.join(os.homedir(), 'dpkv');
 const KEY = fs.readFileSync(path.join(DIR, 'key'), 'utf8').trim();
 const LOG = path.join(DIR, 'relay.log');
+// Obecný příjem na můstku pro další zdroje (stejný klíč)
+const RELAY_URL = process.env.RELAY_PUSH_URL || PUSH_URL.replace(/\/dpkv\/push$/, '/relay/push');
+// DPMJ – stejné adresy jako lib/dpmjApi.js na můstku (jen potřebná pole, ať to šetří data)
+const DPMJ_BASE = 'https://gis.jihlava-city.cz/server1/rest/services/verejnost/Ji_MHD_aktualni/MapServer';
+const DPMJ_VEHICLES_URL = `${DPMJ_BASE}/50/query?where=1%3D1&outFields=carnum,linka,lineid,latitude,longitude,azimut,delayinmins,konecna,posledni,typ,laststopid,lastpostid,finalstopid&returnGeometry=false&f=json`;
+const DPMJ_STOPS_URL = `${DPMJ_BASE}/3/query?where=1%3D1&outFields=elp_id,elp_post,nazev&outSR=4326&f=json`;
 
 const DAY_INTERVAL_MS = Number(process.env.DPKV_INTERVAL_MS) || 10_000;     // přes den každých 10 s
 const NIGHT_INTERVAL_MS = 60_000;   // 0:30–4:00 jezdí jen noční linky, stačí jednou za minutu
@@ -184,10 +190,54 @@ function withTooltips(features) {
     });
 }
 
+// --- DPMJ: surovou odpověď GIS přepošleme na můstek (ten ji zpracuje stejně jako přímou) ---
+async function relayJson(source, url) {
+    const response = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`${source}: zdroj ${response.status}`);
+    const text = await response.text();
+    const data = JSON.parse(text);
+    if (data.error) throw new Error(`${source}: ${data.error.message || data.error.code}`);
+    const pushed = await fetch(RELAY_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-dpkv-key': KEY },
+        body: JSON.stringify({ source, data })
+    });
+    if (!pushed.ok) throw new Error(`${source}: můstek ${pushed.status}`);
+    return { count: (data.features || []).length, kb: Math.round(text.length / 1024) };
+}
+
+async function dpmjLoop(started) {
+    let round = 0, dpmjErrors = 0, stopsOk = false;
+    while (Date.now() - started < RESTART_AFTER_MS) {
+        const t0 = Date.now();
+        try {
+            // číselník zastávek stačí jednou za běh (běh končí po 6 h)
+            if (!stopsOk) {
+                const stops = await relayJson('dpmj-stops', DPMJ_STOPS_URL);
+                stopsOk = true;
+                log(`DPMJ zastávky: ${stops.count}, ${stops.kb} kB`);
+            }
+            const vehicles = await relayJson('dpmj-vehicles', DPMJ_VEHICLES_URL);
+            if (round % 30 === 0) log(`DPMJ ok: ${vehicles.count} vozů, ${vehicles.kb} kB`);
+            dpmjErrors = 0;
+        } catch (error) {
+            dpmjErrors++;
+            log(`DPMJ chyba (${dpmjErrors}×): ${error.message}`);
+        }
+        round++;
+        const minute = pragueHourMinute();
+        const interval = minute >= 30 && minute < 240 ? NIGHT_INTERVAL_MS : DAY_INTERVAL_MS;
+        const backoff = dpmjErrors ? Math.min(dpmjErrors * 15_000, 300_000) : 0;
+        await sleep(Math.max(1000, interval + backoff - (Date.now() - t0)));
+    }
+}
+
 async function main() {
-    log('DPKV relay startuje');
-    await discover();
+    log('relay startuje (DPKV + DPMJ)');
     const started = Date.now();
+    // DPMJ běží souběžně a nezávisle – chyba jednoho zdroje druhý nezastaví
+    const dpmj = dpmjLoop(started).catch(error => log(`DPMJ smyčka spadla: ${error.stack || error.message}`));
+    await discover();
     let round = 0;
     while (Date.now() - started < RESTART_AFTER_MS) {
         const t0 = Date.now();
@@ -217,6 +267,7 @@ async function main() {
         const backoff = errors ? Math.min(errors * 15_000, 300_000) : 0;
         await sleep(Math.max(1000, interval + backoff - (Date.now() - t0)));
     }
+    await dpmj;
     log('plánovaný restart (kvůli aktualizaci)');
 }
 

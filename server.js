@@ -19,6 +19,7 @@ import { getArrivaVehicles } from './lib/arrivaApi.js';
 import { matchDpmlb, scheduledVehicles, tripInfo } from './lib/dpmlbMatch.js';
 import { getJmkLineResolver } from './lib/jmkLines.js';
 import { checkKey, acceptPush, getPushedVehicles, pushStatus } from './lib/dpkvPush.js';
+import { putRelayed, relayStatus } from './lib/relayStore.js';
 
 // Zaseknutý zdroj nesmí držet klienta ani paměť donekonečna
 const UPSTREAM_TIMEOUT_MS = 10_000;
@@ -1417,6 +1418,18 @@ app.post('/dpkv/push', express.json({ limit: '512kb' }), (req, res) => {
     }
 });
 app.get('/dpkv/status', (req, res) => res.json(pushStatus()));
+
+// Další zdroje, které za můstek stahuje telefon (DPMJ): { source, data } = surová odpověď zdroje
+app.post('/relay/push', express.json({ limit: '2mb' }), (req, res) => {
+    if (!checkKey(req.get('x-dpkv-key'))) return res.status(401).json({ error: 'Neplatný klíč' });
+    try {
+        putRelayed(String(req.body?.source || ''), req.body?.data);
+        res.json({ ok: true });
+    } catch (error) {
+        res.status(400).json({ error: error.message });
+    }
+});
+app.get('/relay/status', (req, res) => res.json(relayStatus()));
 app.get('/dpkv', positionRoute('/dpkv', async () => {
     const vehicles = getPushedVehicles();
     // Číslo spoje známe: cíl a poslední zastávku dobereme z jízdního řádu
