@@ -11,7 +11,7 @@ import { createDpmpVehicles, getDpmpTrip } from './lib/dpmpApi.js';
 import { parseDpmlbVehicles } from './lib/dpmlbParser.js';
 import { createTsmkVehicles, getTsmkTrip } from './lib/tsmkApi.js';
 import { getDszoVehicles, getDszoTrip } from './lib/dszoApi.js';
-import { createPortaboVehicles } from './lib/portaboApi.js';
+import { createUstiRegionVehicles, dukStatus } from './lib/portaboApi.js';
 import { getDpmhkVehicles, getDpmhkRoute, getDpmhkTimetable } from './lib/dpmhkApi.js';
 import { getGepardVehicles } from './lib/gepardApi.js';
 import { getDpmjVehicles } from './lib/dpmjApi.js';
@@ -1294,11 +1294,13 @@ app.get('/dszo/trip', async (req, res) => {
     }
 });
 
-// --- 31. DPMÚL (Ústí n. L.) a MDT (Teplice) ze společného feedu Portabo ---
-app.get('/dpmul', positionRoute('/dpmul', createPortaboVehicles('595', calculateBearing, true)));
-app.get('/mdt', positionRoute('/mdt', createPortaboVehicles('585', calculateBearing)));
-// DÚK: portál provoz.kr-ustecky.cz neodpovídá z datacenter, polohy proto bereme z Portaba (bez MHD ÚL a TP)
-app.get('/duk/portabo', positionRoute('/duk/portabo', createPortaboVehicles({ exclude: ['595', '585'] }, calculateBearing)));
+// --- 31. ÚSTECKÝ KRAJ: DPMÚL (Ústí n. L.) a MDT (Teplice) z Portaba, DÚK z dispečinku TMD ---
+app.get('/dpmul', positionRoute('/dpmul', createUstiRegionVehicles('dpmul', calculateBearing)));
+app.get('/mdt', positionRoute('/mdt', createUstiRegionVehicles('mdt', calculateBearing)));
+// Cesta /duk/portabo zůstává kvůli mapě a sdíleným odkazům (ID vozidel); Portabo je teď jen záloha TMD
+app.get('/duk/portabo', positionRoute('/duk/portabo', createUstiRegionVehicles('duk', calculateBearing)));
+// Odkud se DÚK právě bere a proč případně ne z TMD
+app.get('/duk/status', (req, res) => res.json(dukStatus()));
 
 // --- 32. DPMHK (Hradec Králové, qrbus) ---
 // Šestimístná linka je 615 + číslo linky; číslo spoje zdroj nemá (tn je interní číslo),

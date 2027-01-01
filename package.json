@@ -12,7 +12,8 @@
     "@msgpack/msgpack": "^3.0.0"
   },
   "scripts": {
-    "start": "node --max-old-space-size=160 server.js"
+    "start": "node --max-old-space-size=160 server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=22"
